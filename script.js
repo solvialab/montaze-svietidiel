@@ -60,8 +60,10 @@ const interfaceCopy = isEnglish
         '',
         'I can attach photos to this email.',
       ].join('\n'),
-      openingEmail: 'Your enquiry is ready. Opening your email app…',
-      emailFallback: 'If your email app did not open, please send your enquiry directly to info@montaze-svietidiel.eu.',
+      sending: 'Sending your enquiry…',
+      sent: 'Thank you, we have received your enquiry. We will get back to you as soon as possible.',
+      sendError: 'Your enquiry could not be sent. Please try again, call us, or',
+      sendErrorLink: 'send it by email',
     }
   : {
       galleryCategory: 'Realizácia',
@@ -88,8 +90,10 @@ const interfaceCopy = isEnglish
         '',
         'Fotografie môžem priložiť do tohto e-mailu.',
       ].join('\n'),
-      openingEmail: 'Dopyt je pripravený. Otváram váš e-mailový program…',
-      emailFallback: 'Ak sa e-mail neotvoril, pošlite dopyt priamo na info@montaze-svietidiel.eu.',
+      sending: 'Odosielam dopyt…',
+      sent: 'Ďakujeme, dopyt sme prijali. Ozveme sa vám čo najskôr.',
+      sendError: 'Dopyt sa nepodarilo odoslať. Skúste to znova, zavolajte nám alebo',
+      sendErrorLink: 'pošlite dopyt e-mailom',
     };
 
 // Compact sticky navigation after the visitor leaves the top of the page.
@@ -219,32 +223,93 @@ if (lightbox && typeof lightbox.showModal === 'function' && galleryLinks.length)
   });
 }
 
-// The site stays fully static: the form prepares a structured e-mail locally.
+// Enquiries are delivered to the company inbox by FormSubmit (formsubmit.co).
+// The very first submission from the site sends an activation e-mail to the
+// inbox; until that link is clicked, submissions are not delivered.
+// If sending fails, the visitor can still open a prefilled e-mail instead.
+const INQUIRY_INBOX = 'info@montaze-svietidiel.eu';
+const INQUIRY_ENDPOINT = `https://formsubmit.co/ajax/${INQUIRY_INBOX}`;
 const inquiryForm = document.querySelector('#contact-form');
 const formStatus = inquiryForm?.querySelector('.form-status');
+const formSubmitButton = inquiryForm?.querySelector('.form-submit');
 
-inquiryForm?.addEventListener('submit', (event) => {
+const readInquiry = (formData) => ({
+  category: String(formData.get('category') || interfaceCopy.generalEnquiry),
+  name: String(formData.get('name') || interfaceCopy.notProvided),
+  phone: String(formData.get('phone') || interfaceCopy.notProvided),
+  email: String(formData.get('email') || interfaceCopy.notProvided),
+  location: String(formData.get('location') || interfaceCopy.notProvided),
+  scope: String(formData.get('scope') || interfaceCopy.notProvided),
+  term: String(formData.get('term') || interfaceCopy.agreed),
+  message: String(formData.get('message') || interfaceCopy.noMessage),
+});
+
+// The notification e-mail is always in Slovak, for the company's inbox.
+const inquiryNotification = (inquiry, replyTo) => ({
+  _subject: `Dopyt z webu — ${inquiry.category}${isEnglish ? ' (anglická verzia webu)' : ''}`,
+  _template: 'table',
+  _captcha: 'false',
+  ...(replyTo ? { _replyto: replyTo } : {}),
+  'Služba': inquiry.category,
+  'Meno': inquiry.name,
+  'Telefón': inquiry.phone,
+  'E-mail': inquiry.email,
+  'Lokalita montáže': inquiry.location,
+  'Rozsah zákazky': inquiry.scope,
+  'Preferovaný termín': inquiry.term,
+  'Popis dopytu': inquiry.message,
+  'Jazyk webu': isEnglish ? 'anglický' : 'slovenský',
+});
+
+const setFormStatus = (state, text, fallbackHref) => {
+  formStatus.dataset.state = state;
+  formStatus.textContent = text;
+  if (!fallbackHref) return;
+  const fallbackLink = document.createElement('a');
+  fallbackLink.href = fallbackHref;
+  fallbackLink.textContent = interfaceCopy.sendErrorLink;
+  formStatus.append(' ', fallbackLink, '.');
+};
+
+inquiryForm?.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (inquiryForm.getAttribute('aria-busy') === 'true') return;
 
   const formData = new FormData(inquiryForm);
-  const category = String(formData.get('category') || interfaceCopy.generalEnquiry);
-  const name = String(formData.get('name') || interfaceCopy.notProvided);
-  const phone = String(formData.get('phone') || interfaceCopy.notProvided);
-  const email = String(formData.get('email') || interfaceCopy.notProvided);
-  const location = String(formData.get('location') || interfaceCopy.notProvided);
-  const scope = String(formData.get('scope') || interfaceCopy.notProvided);
-  const term = String(formData.get('term') || interfaceCopy.agreed);
-  const message = String(formData.get('message') || interfaceCopy.noMessage);
+  // Honeypot: real visitors never see this field, so a value means a bot.
+  if (formData.get('_honey')) {
+    inquiryForm.reset();
+    setFormStatus('sent', interfaceCopy.sent);
+    return;
+  }
 
-  const subject = interfaceCopy.subject(category);
-  const body = interfaceCopy.emailBody({ category, name, phone, email, location, scope, term, message });
+  const inquiry = readInquiry(formData);
+  const replyTo = String(formData.get('email') || '').trim();
+  const fallbackHref = `mailto:${INQUIRY_INBOX}?subject=${encodeURIComponent(interfaceCopy.subject(inquiry.category))}&body=${encodeURIComponent(interfaceCopy.emailBody(inquiry))}`;
 
-  formStatus.textContent = interfaceCopy.openingEmail;
-  window.location.href = `mailto:info@montaze-svietidiel.eu?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  inquiryForm.setAttribute('aria-busy', 'true');
+  formSubmitButton.disabled = true;
+  setFormStatus('sending', interfaceCopy.sending);
 
-  window.setTimeout(() => {
-    formStatus.textContent = interfaceCopy.emailFallback;
-  }, 1400);
+  try {
+    const response = await fetch(INQUIRY_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(inquiryNotification(inquiry, replyTo)),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || String(result.success) !== 'true') {
+      throw new Error(result.message || `HTTP ${response.status}`);
+    }
+    inquiryForm.reset();
+    setFormStatus('sent', interfaceCopy.sent);
+  } catch (error) {
+    console.warn('Inquiry form could not be sent:', error);
+    setFormStatus('error', interfaceCopy.sendError, fallbackHref);
+  } finally {
+    inquiryForm.removeAttribute('aria-busy');
+    formSubmitButton.disabled = false;
+  }
 });
 
 // Lightweight 3D parallax. The page remains fully usable without JavaScript.

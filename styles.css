@@ -1592,6 +1592,11 @@ html[lang="en"] .about-facts > div:nth-child(n + 2) strong {
 .form-submit b { position: relative; }
 .form-submit b { font-size: 20px; font-weight: 400; }
 .form-status { position: relative; z-index: 1; min-height: 20px; margin: 15px 0 -20px; color: #6e4a1e; font-size: 11px; font-weight: 600; text-align: right; }
+.form-status[data-state="sent"] { color: #2f6a3c; }
+.form-status[data-state="error"] { color: #a3361f; }
+.form-status a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.form-submit:disabled { cursor: progress; opacity: .65; }
+.form-honeypot { display: none !important; }
 .contact-details { display: grid; grid-template-columns: 1.25fr .75fr 1fr; gap: 36px; margin-top: 58px; padding-top: 28px; border-top: 1px solid rgba(255, 255, 255, .2); }
 .contact-details > div { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .contact-details small { margin-bottom: 8px; color: rgba(255, 255, 255, .38); font-family: var(--font-mono); font-size: 9px; letter-spacing: .13em; text-transform: uppercase; }
