@@ -61,6 +61,7 @@ const interfaceCopy = isEnglish
         'I can attach photos to this email.',
       ].join('\n'),
       sending: 'Sending your enquiry…',
+      sendingSlow: 'Sending is taking longer than usual, please wait a moment…',
       sent: 'Thank you, we have received your enquiry. We will get back to you as soon as possible.',
       sendError: 'Your enquiry could not be sent. Please try again, call us, or',
       sendErrorLink: 'send it by email',
@@ -91,6 +92,7 @@ const interfaceCopy = isEnglish
         'Fotografie môžem priložiť do tohto e-mailu.',
       ].join('\n'),
       sending: 'Odosielam dopyt…',
+      sendingSlow: 'Odosielanie trvá dlhšie ako zvyčajne, ešte chvíľu strpenia…',
       sent: 'Ďakujeme, dopyt sme prijali. Ozveme sa vám čo najskôr.',
       sendError: 'Dopyt sa nepodarilo odoslať. Skúste to znova, zavolajte nám alebo',
       sendErrorLink: 'pošlite dopyt e-mailom',
@@ -229,6 +231,10 @@ if (lightbox && typeof lightbox.showModal === 'function' && galleryLinks.length)
 // If sending fails, the visitor can still open a prefilled e-mail instead.
 const INQUIRY_INBOX = 'info@montaze-svietidiel.eu';
 const INQUIRY_ENDPOINT = `https://formsubmit.co/ajax/${INQUIRY_INBOX}`;
+// FormSubmit sometimes takes tens of seconds to answer. Tell the visitor after
+// a short while, and give up with the e-mail fallback rather than spin forever.
+const INQUIRY_SLOW_NOTICE_MS = 8000;
+const INQUIRY_TIMEOUT_MS = 45000;
 const inquiryForm = document.querySelector('#contact-form');
 const formStatus = inquiryForm?.querySelector('.form-status');
 const formSubmitButton = inquiryForm?.querySelector('.form-submit');
@@ -291,11 +297,18 @@ inquiryForm?.addEventListener('submit', async (event) => {
   formSubmitButton.disabled = true;
   setFormStatus('sending', interfaceCopy.sending);
 
+  const controller = new AbortController();
+  const slowNotice = setTimeout(() => setFormStatus('sending', interfaceCopy.sendingSlow), INQUIRY_SLOW_NOTICE_MS);
+  const timeout = setTimeout(() => controller.abort(), INQUIRY_TIMEOUT_MS);
+
   try {
+    // A form-encoded body keeps this a simple CORS request, so the browser
+    // does not wait for a separate preflight request first.
     const response = await fetch(INQUIRY_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(inquiryNotification(inquiry, replyTo)),
+      headers: { Accept: 'application/json' },
+      body: new URLSearchParams(inquiryNotification(inquiry, replyTo)),
+      signal: controller.signal,
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || String(result.success) !== 'true') {
@@ -307,6 +320,8 @@ inquiryForm?.addEventListener('submit', async (event) => {
     console.warn('Inquiry form could not be sent:', error);
     setFormStatus('error', interfaceCopy.sendError, fallbackHref);
   } finally {
+    clearTimeout(slowNotice);
+    clearTimeout(timeout);
     inquiryForm.removeAttribute('aria-busy');
     formSubmitButton.disabled = false;
   }
