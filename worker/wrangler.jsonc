@@ -1,0 +1,24 @@
+{
+  // Prijíma dopyty z formulára na webe a posiela ich e-mailom do firemnej schránky.
+  "name": "montaze-svietidiel-dopyt",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "montaze-svietidiel.eu/api/dopyt", "zone_name": "montaze-svietidiel.eu" }
+  ],
+  // Binding smie posielať iba z tejto adresy a iba do tejto schránky.
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "destination_address": "info@montaze-svietidiel.eu",
+      "allowed_sender_addresses": ["formular@montaze-svietidiel.eu"]
+    }
+  ],
+  // Najviac 5 dopytov za minútu z jednej IP adresy.
+  "ratelimits": [
+    { "name": "INQUIRY_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "observability": { "enabled": true }
+}

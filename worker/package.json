@@ -1,0 +1,8 @@
+{
+  "name": "montaze-svietidiel-dopyt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
